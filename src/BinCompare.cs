@@ -550,7 +550,8 @@ class Win : Form, IMessageFilter
         bar.Controls.Add(fmode); bar.Controls.Add(fside);
         bar.Controls.Add(Cmd("Find next", "Find the next match after the cursor (Enter in the Find box)", DoFind));
         bar.Controls.Add(Cmd("Find prev", "Find the previous match before the cursor (Shift+Enter in the Find box)", delegate { Find(false); }));
-        bar.Controls.Add(Cmd("Count", "Count all matches in the chosen file", CountMatches));
+        Btn cnt = Cmd("Count", "Count all matches in the chosen file", CountMatches); bar.Controls.Add(cnt);
+        bar.SetFlowBreak(cnt, true);   // keep the REPLACE label and its box together on the next row
         bar.Controls.Add(Lab("REPLACE")); replT = Box(170); bar.Controls.Add(replT);
         replT.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; ReplaceOne(); } };
         tips.SetToolTip(replT, "Replacement, same number of bytes as the search so the file size never changes. Enter = replace");
