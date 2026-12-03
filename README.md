@@ -2,6 +2,8 @@
 
 A dark-themed (with light mode) GUI tool for comparing and editing two binary files side by side. Built for ECU/DME flash dumps, but it works on any `.bin`.
 
+**[Download BinCompare.exe](https://github.com/Real-Sid/BinCompare/releases/latest/download/BinCompare.exe)** (latest release, Windows 10/11) or see [all releases](https://github.com/Real-Sid/BinCompare/releases).
+
 `BinCompare.exe` is a small native Windows program. It needs no browser, no installer and no extra runtime: it uses the .NET Framework that is already part of Windows 10 and 11. Everything runs locally and offline.
 
 ![BinCompare comparing two files](docs/screenshot.png)
