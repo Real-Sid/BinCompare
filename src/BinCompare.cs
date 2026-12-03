@@ -158,11 +158,12 @@ class HexView : Control
     public int Vis = 1, ScrollX;
     int cw, rowH, headH, barH, anchor = -1; bool dragBar, selecting;
     StringBuilder sh = new StringBuilder(), sa = new StringBuilder();
+    static readonly string Zeros = new string('0', 200);
 
     public HexView()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
-        cw = TextRenderer.MeasureText("0000000000", U.Mono, new Size(9999, 99), U.TF).Width / 10;
+        cw = TextRenderer.MeasureText(Zeros, U.Mono, new Size(99999, 99), U.TF).Width / Zeros.Length;
         rowH = U.Mono.Height + Z.P(4); headH = Z.P(26); barH = Z.P(10);
     }
     int HexW { get { return (D.Bpr * 3 + (D.Bpr - 1) / 8) * cw; } }
@@ -185,6 +186,8 @@ class HexView : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics; g.Clear(T.Bg);
+        int real = TextRenderer.MeasureText(g, Zeros, U.Mono, new Size(99999, 99), U.TF).Width / Zeros.Length;
+        if (real > 0 && real != cw) { cw = real; Recalc(); }
         int ty = (rowH - U.Mono.Height) / 2;
         if (D.Total > 0)
         {
@@ -318,7 +321,7 @@ class DiffList : Control
     public DiffList()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        itemH = Z.P(40); cw = TextRenderer.MeasureText("0000000000", U.Mono, new Size(9999, 99), U.TF).Width / 10;
+        itemH = Z.P(40); cw = TextRenderer.MeasureText(new string('0', 200), U.Mono, new Size(99999, 99), U.TF).Width / 200;
     }
     int MaxScroll { get { return Math.Max(0, D.Bs.Count * itemH - Height); } }
     public void Clamp() { Scroll = Math.Max(0, Math.Min(Scroll, MaxScroll)); }
@@ -446,7 +449,7 @@ class Win : Form, IMessageFilter
     Btn swapB, themeB, editB;
     Label counter; TextBox gotoT, findT; Cyc fmode, fside, bprC, gapC;
     string hoverS = "-", msgS = ""; Timer msgTimer = new Timer();
-    string shotPath, testPath; bool quiet;
+    string shotPath, testPath; bool quiet; int scene;
 
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int v, int size);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
@@ -463,17 +466,18 @@ class Win : Form, IMessageFilter
         U.Init();
         bool light = false;
         try { light = File.ReadAllText(ThemeFile).Trim() == "light"; } catch { }
-        List<string> files = new List<string>(); string shot = null, test = null;
+        List<string> files = new List<string>(); string shot = null, test = null; int scene = 0;
         for (int i = 0; i < args.Length; i++)
         {
             if (args[i] == "--light") light = true;
             else if (args[i] == "--dark") light = false;
+            else if (args[i] == "--scene" && i + 1 < args.Length) int.TryParse(args[++i], out scene);
             else if (args[i] == "--shot" && i + 1 < args.Length) shot = args[++i];
             else if (args[i] == "--selftest" && i + 1 < args.Length) test = args[++i];
             else files.Add(args[i]);
         }
         T.Set(light);
-        Win f = new Win(); f.shotPath = shot; f.testPath = test;
+        Win f = new Win(); f.shotPath = shot; f.testPath = test; f.scene = scene;
         if (files.Count > 0) f.LoadFile(0, files[0]);
         if (files.Count > 1) f.LoadFile(1, files[1]);
         Application.AddMessageFilter(f);
@@ -618,8 +622,26 @@ class Win : Form, IMessageFilter
             });
             if (shotPath != null) BeginInvoke((Action)delegate
             {
-                NextDiff(); Refresh();
-                using (Bitmap b = new Bitmap(Width, Height)) { DrawToBitmap(b, new Rectangle(0, 0, Width, Height)); b.Save(shotPath, System.Drawing.Imaging.ImageFormat.Png); }
+                NextDiff(); Control target = this; Form dlg = null;
+                if (scene == 1)
+                {   // editing: a typed change in A, a selected range in B
+                    SetEdit(true); D.Side = 0; D.Cursor = 0x5020; TypeHex(0xC); TypeHex(0xA); TypeHex(0xF); TypeHex(0xE);
+                    D.Side = 1; D.Cursor = 0x5008; D.SelLen = 12; D.Top = 0x5000 / D.Bpr - 4; list.Ensure(2); msgS = ""; RefreshView();
+                }
+                if (scene == 2)
+                {
+                    dlg = TextForm("Checksums and hashes", HashText()); dlg.StartPosition = FormStartPosition.Manual; dlg.Location = Location;
+                    dlg.Show(this); dlg.Refresh(); target = dlg;
+                }
+                Refresh();
+                Application.DoEvents(); target.Refresh();
+                using (Bitmap b = new Bitmap(target.Width, target.Height))
+                {
+                    target.DrawToBitmap(b, new Rectangle(0, 0, target.Width, target.Height));
+                    Point o = target.PointToScreen(Point.Empty); Size cs = ((Form)target).ClientSize;
+                    using (Bitmap c = b.Clone(new Rectangle(o.X - target.Left, o.Y - target.Top, cs.Width, cs.Height), b.PixelFormat)) c.Save(shotPath, System.Drawing.Imaging.ImageFormat.Png);
+                }
+                if (dlg != null) dlg.Close();
                 Close();
             });
         };
@@ -1229,17 +1251,17 @@ class Win : Form, IMessageFilter
             return f.ShowDialog(this) == DialogResult.OK ? t.Text : null;
         }
     }
-    void ShowText(string title, string text)
+    Form TextForm(string title, string text)
     {
-        using (Form f = new Form())
-        {
-            f.Text = title; f.StartPosition = FormStartPosition.CenterParent; f.MinimizeBox = false; f.ShowInTaskbar = false; f.ShowIcon = false;
-            f.BackColor = T.Panel; f.ClientSize = new Size(Z.P(760), Z.P(470)); f.Padding = new Padding(Z.P(12));
-            TextBox t = new TextBox { Multiline = true, ReadOnly = true, WordWrap = false, Dock = DockStyle.Fill, Font = U.Mono, BorderStyle = BorderStyle.None, BackColor = T.Panel, ForeColor = T.Text, Text = text };
-            f.Controls.Add(t); f.Shown += delegate { t.Select(0, 0); };
-            f.ShowDialog(this);
-        }
+        Form f = new Form();
+        f.Text = title; f.StartPosition = FormStartPosition.CenterParent; f.MinimizeBox = false; f.ShowInTaskbar = false; f.ShowIcon = false;
+        f.BackColor = T.Panel; f.ClientSize = new Size(Z.P(760), Z.P(470)); f.Padding = new Padding(Z.P(12));
+        TextBox t = new TextBox { Multiline = true, ReadOnly = true, WordWrap = false, Dock = DockStyle.Fill, Font = U.Mono, BorderStyle = BorderStyle.None, BackColor = T.Panel, ForeColor = T.Text, Text = text };
+        f.Controls.Add(t); t.Enter += delegate { t.BeginInvoke((Action)delegate { t.Select(0, 0); }); };
+        f.HandleCreated += delegate { int v = T.Light ? 0 : 1; try { DwmSetWindowAttribute(f.Handle, 20, ref v, 4); } catch { } };
+        return f;
     }
+    void ShowText(string title, string text) { using (Form f = TextForm(title, text)) f.ShowDialog(this); }
 
     // ---- keyboard
     protected override bool ProcessCmdKey(ref Message m, Keys k)

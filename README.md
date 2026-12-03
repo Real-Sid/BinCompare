@@ -1,12 +1,28 @@
 # BinCompare
 
-A dark-themed (with light mode) GUI tool for comparing and editing two binary files side by side. It works on any file, whatever the extension.
+A GUI tool for comparing and editing two binary files side by side, with dark and light themes. It works on any file, whatever the extension.
 
 **[Download BinCompare.exe](https://github.com/Real-Sid/BinCompare/releases/latest/download/BinCompare.exe)** (latest release, Windows 10/11) or see [all releases](https://github.com/Real-Sid/BinCompare/releases).
 
 `BinCompare.exe` is a small native Windows program. It needs no browser, no installer and no extra runtime: it uses the .NET Framework that is already part of Windows 10 and 11. Everything runs locally and offline.
 
-![BinCompare comparing two files](docs/screenshot.png)
+## Screenshots
+
+Dark theme:
+
+![BinCompare comparing two files, dark theme](docs/dark.png)
+
+Light theme:
+
+![BinCompare comparing two files, light theme](docs/light.png)
+
+Edit mode, with a typed change in file A and a selected range in file B:
+
+![BinCompare in edit mode with a selection](docs/editing.png)
+
+Checksums and hashes:
+
+![Checksums and hashes window](docs/checksums.png)
 
 ## Features
 
