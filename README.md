@@ -37,7 +37,9 @@ Checksums and hashes:
 - Checksums and hashes: CRC32, MD5, SHA-1, SHA-256 and 8/16-bit sums for both files and for the current selection
 - Reload both files from disk (F5)
 - Undo / redo, and Save As (suggests a new file name so originals are not overwritten)
-- Go to offset, find hex bytes or text, export the difference list as CSV
+- Find hex bytes or text: next, previous and match count
+- Replace and Replace All, same length only so the file size never changes; Replace All is reverted by one Undo
+- Go to offset, export the difference list as CSV
 - Size and CRC32 for each file
 - Dark and light themes (remembered between runs)
 
@@ -62,6 +64,8 @@ BinCompare does **not** correct any checksums stored inside a file. If the file 
 | Shift+click or drag | Select a range |
 | F5 | Reload both files from disk |
 | Ctrl+G | Go to offset |
+| Enter / Shift+Enter in the Find box | Find next / find previous |
+| Enter in the Replace box | Replace the match at the cursor |
 | PgUp / PgDn / arrows | Scroll (arrows move the cursor in edit mode) |
 | Shift+wheel | Scroll sideways when the window is narrower than the hex view |
 

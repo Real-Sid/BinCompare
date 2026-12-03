@@ -447,7 +447,7 @@ class Win : Form, IMessageFilter
     Panel[] card = new Panel[2]; Label[] nameL = new Label[2], metaL = new Label[2];
     Btn[] saveB = new Btn[2];
     Btn swapB, themeB, editB;
-    Label counter; TextBox gotoT, findT; Cyc fmode, fside, bprC, gapC;
+    Label counter; TextBox gotoT, findT, replT; Cyc fmode, fside, bprC, gapC;
     string hoverS = "-", msgS = ""; Timer msgTimer = new Timer();
     string shotPath, testPath; bool quiet; int scene;
 
@@ -544,11 +544,18 @@ class Win : Form, IMessageFilter
         tips.SetToolTip(gotoT, "Hex offset, Enter to jump (Ctrl+G)");
         bar.Controls.Add(VSep());
         bar.Controls.Add(Lab("FIND")); findT = Box(170); bar.Controls.Add(findT);
-        findT.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; DoFind(); } };
-        tips.SetToolTip(findT, "Hex bytes (DE AD BE EF) or text, Enter to find next");
+        findT.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Find(!e.Shift); } };
+        tips.SetToolTip(findT, "Hex bytes (DE AD BE EF) or text. Enter = find next, Shift+Enter = find previous");
         fmode = new Cyc(0, "Hex", "Text"); fside = new Cyc(0, "in A", "in B"); tips.SetToolTip(fmode, "Search for hex bytes or text (click to switch)"); tips.SetToolTip(fside, "Which file to search (click to switch)");
         bar.Controls.Add(fmode); bar.Controls.Add(fside);
-        bar.Controls.Add(Cmd("Find next", "Find next match after the cursor", DoFind));
+        bar.Controls.Add(Cmd("Find next", "Find the next match after the cursor (Enter in the Find box)", DoFind));
+        bar.Controls.Add(Cmd("Find prev", "Find the previous match before the cursor (Shift+Enter in the Find box)", delegate { Find(false); }));
+        bar.Controls.Add(Cmd("Count", "Count all matches in the chosen file", CountMatches));
+        bar.Controls.Add(Lab("REPLACE")); replT = Box(170); bar.Controls.Add(replT);
+        replT.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; ReplaceOne(); } };
+        tips.SetToolTip(replT, "Replacement, same number of bytes as the search so the file size never changes. Enter = replace");
+        bar.Controls.Add(Cmd("Replace", "Replace the match at the cursor and move to the next one (finds the first match if none is selected)", ReplaceOne));
+        bar.Controls.Add(Cmd("Replace all", "Replace every match in the chosen file (one Undo reverts it)", delegate { ReplaceAll(true); }));
         bar.Controls.Add(VSep());
         bar.Controls.Add(Lab("BYTES/ROW")); bprC = new Cyc(1, "8", "16", "32"); tips.SetToolTip(bprC, "Bytes per row (click to change)"); bar.Controls.Add(bprC);
         bprC.Changed += delegate { int o = D.Top * D.Bpr; D.Bpr = int.Parse(bprC.Value); D.Top = o / D.Bpr; hex.Recalc(); RefreshView(); };
@@ -617,6 +624,14 @@ class Win : Form, IMessageFilter
                 CopyAll(1, 0, false); r.AppendLine("copyall B>A: blocks " + D.Bs.Count + " diff " + D.DiffBytes);
                 UndoRedo(false); r.AppendLine("after undo: blocks " + D.Bs.Count);
                 D.Cursor = 0x200; D.SelLen = 16; D.Side = 0; FillWith(0xFF); r.AppendLine("fill A[200]=" + D.F[0][0x200].ToString("X2") + " A[20F]=" + D.F[0][0x20F].ToString("X2") + " A[210]=" + D.F[0][0x210].ToString("X2"));
+                fmode.Index = 0; fside.Index = 0; findT.Text = "FF FF"; replT.Text = "12 34";
+                CountMatches(); r.AppendLine("count: " + msgS);
+                ReplaceAll(false); r.AppendLine("replaceall A[200..203]=" + HexStr(D.F[0], 0x200, 4) + " A[20E..20F]=" + HexStr(D.F[0], 0x20E, 2) + " | " + msgS);
+                UndoRedo(false); r.AppendLine("undo -> A[200..201]=" + HexStr(D.F[0], 0x200, 2));
+                D.Cursor = -1; ReplaceOne(); r.AppendLine("replace#1 (jump) cursor " + D.Cursor.ToString("X") + " A[200]=" + D.F[0][0x200].ToString("X2"));
+                ReplaceOne(); r.AppendLine("replace#2 A[200..201]=" + HexStr(D.F[0], 0x200, 2) + " cursor " + D.Cursor.ToString("X"));
+                Find(false); r.AppendLine("find prev -> " + D.Cursor.ToString("X") + " | " + msgS);
+                replT.Text = "12"; ReplaceAll(false); r.AppendLine("length check: " + msgS);
                 r.AppendLine(HashText());
                 File.WriteAllText(testPath, r.ToString()); quiet = true; Close();
             });
@@ -907,24 +922,75 @@ class Win : Form, IMessageFilter
         }
         return -1;
     }
-    void DoFind()
+    byte[] Pattern(string q, string what)
+    {
+        if (fmode.Index == 0) { byte[] h = HexBytes(q); if (h == null) Msg("Enter " + what + " as hex bytes, e.g. DE AD BE EF"); return h; }
+        if (q.Length == 0) { Msg("Enter " + what + " as text"); return null; }
+        return Encoding.UTF8.GetBytes(q);
+    }
+    static int ScanBack(byte[] X, byte[] p, int from)
+    {
+        int i = Math.Min(from, X.Length - p.Length);
+        while (i >= 0)
+        {
+            i = Array.LastIndexOf(X, p[0], i); if (i < 0) return -1;
+            int k = 1; while (k < p.Length && X[i + k] == p[k]) k++;
+            if (k == p.Length) return i;
+            i--;
+        }
+        return -1;
+    }
+    void DoFind() { Find(true); }
+    void Find(bool forward)
     {
         int sd = fside.Index; byte[] X = D.F[sd]; if (X == null) { Msg("No file loaded on that side"); return; }
-        string q = findT.Text; byte[] p;
-        if (fmode.Index == 0)
-        {
-            string t = q.Replace("0x", "").Replace("0X", "").Replace(" ", "").Replace(",", "");
-            if (t.Length == 0 || t.Length % 2 != 0) { Msg("Enter hex bytes, e.g. DE AD BE EF"); return; }
-            p = new byte[t.Length / 2];
-            for (int i = 0; i < p.Length; i++)
-                if (!byte.TryParse(t.Substring(i * 2, 2), System.Globalization.NumberStyles.HexNumber, null, out p[i])) { Msg("Enter hex bytes, e.g. DE AD BE EF"); return; }
-        }
-        else { if (q.Length == 0) { Msg("Enter text to find"); return; } p = Encoding.UTF8.GetBytes(q); }
-        int at = Scan(X, p, D.Cursor + 1); bool wrapped = false;
-        if (at < 0) { at = Scan(X, p, 0); wrapped = at >= 0; }
+        byte[] p = Pattern(findT.Text, "what to find"); if (p == null) return;
+        int at; bool wrapped = false;
+        if (forward) { at = Scan(X, p, D.Cursor + 1); if (at < 0) { at = Scan(X, p, 0); wrapped = at >= 0; } }
+        else { at = ScanBack(X, p, D.Cursor < 0 ? X.Length : D.Cursor - 1); if (at < 0) { at = ScanBack(X, p, X.Length); wrapped = at >= 0; } }
         if (at < 0) { Msg("Not found"); return; }
         D.Side = sd; SetCursor(at, p.Length);
         Msg((wrapped ? "Wrapped - found at 0x" : "Found at 0x") + at.ToString("X8"));
+    }
+    void CountMatches()
+    {
+        int sd = fside.Index; byte[] X = D.F[sd]; if (X == null) { Msg("No file loaded on that side"); return; }
+        byte[] p = Pattern(findT.Text, "what to find"); if (p == null) return;
+        int c = 0; for (int i = Scan(X, p, 0); i >= 0; i = Scan(X, p, i + p.Length)) c++;   // non-overlapping, same as Replace all
+        Msg(c.ToString("N0") + " match(es) in " + (sd == 0 ? "A" : "B"));
+    }
+    byte[] Replacement(byte[] p)
+    {
+        byte[] r = Pattern(replT.Text, "the replacement"); if (r == null) return null;
+        if (r.Length != p.Length) { Msg("Replacement must be the same length as the search: " + p.Length + " byte(s), not " + r.Length); return null; }
+        return r;
+    }
+    void ReplaceOne()
+    {
+        int sd = fside.Index; byte[] X = D.F[sd]; if (X == null) { Msg("No file loaded on that side"); return; }
+        byte[] p = Pattern(findT.Text, "what to find"); if (p == null) return;
+        byte[] r = Replacement(p); if (r == null) return;
+        if (D.Side != sd || D.Cursor < 0 || D.Cursor + p.Length > X.Length || !Same(X, D.Cursor, p)) { Find(true); return; }
+        int at = D.Cursor; WriteBytes(sd, at, (byte[])r.Clone());
+        int nx = Scan(X, p, at + p.Length);
+        if (nx >= 0) { SetCursor(nx, p.Length); Msg("Replaced at 0x" + at.ToString("X8") + " - next match at 0x" + nx.ToString("X8")); }
+        else { D.Cursor = at; D.SelLen = p.Length; RefreshView(); Msg("Replaced at 0x" + at.ToString("X8") + " - no more matches after it"); }
+    }
+    void ReplaceAll(bool ask)
+    {
+        int sd = fside.Index; byte[] X = D.F[sd]; if (X == null) { Msg("No file loaded on that side"); return; }
+        byte[] p = Pattern(findT.Text, "what to find"); if (p == null) return;
+        byte[] r = Replacement(p); if (r == null) return;
+        if (Same(r, 0, p)) { Msg("Search and replacement are the same"); return; }
+        List<int> hits = new List<int>();
+        for (int i = Scan(X, p, 0); i >= 0; i = Scan(X, p, i + p.Length)) hits.Add(i);
+        if (hits.Count == 0) { Msg("Not found"); return; }
+        string ab = sd == 0 ? "A" : "B";
+        if (ask && MessageBox.Show(this, "Replace " + hits.Count.ToString("N0") + " match(es) in file " + ab + "?\n\nThe file is changed in memory only (one Undo reverts it).",
+            "BinCompare", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        int gid = ++grp; foreach (int h in hits) WriteBytes(sd, h, (byte[])r.Clone(), gid);
+        AfterEdit(sd); D.Side = sd; SetCursor(hits[0], p.Length);
+        Msg("Replaced " + hits.Count.ToString("N0") + " match(es) in " + ab + " (one Undo reverts it)");
     }
 
     // ---- editing
