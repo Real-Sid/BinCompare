@@ -1,5 +1,5 @@
 # built launcher — attach it to a GitHub Release instead of committing it
 *.exe
-# never commit firmware dumps
+# never commit the binary files being compared
 *.bin
 *.csv

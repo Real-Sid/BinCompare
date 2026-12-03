@@ -1,6 +1,6 @@
 # BinCompare
 
-A dark-themed (with light mode) GUI tool for comparing and editing two binary files side by side. Built for ECU/DME flash dumps, but it works on any `.bin`.
+A dark-themed (with light mode) GUI tool for comparing and editing two binary files side by side. It works on any file, whatever the extension.
 
 **[Download BinCompare.exe](https://github.com/Real-Sid/BinCompare/releases/latest/download/BinCompare.exe)** (latest release, Windows 10/11) or see [all releases](https://github.com/Real-Sid/BinCompare/releases).
 
@@ -25,7 +25,7 @@ A dark-themed (with light mode) GUI tool for comparing and editing two binary fi
 - Size and CRC32 for each file
 - Dark and light themes (remembered between runs)
 
-BinCompare does **not** correct any checksums stored inside a file. If you edit an ECU image, fix its checksums with the appropriate tool before flashing.
+BinCompare does **not** correct any checksums stored inside a file. If the file you edit carries its own checksum, correct it with the appropriate tool afterwards.
 
 ## Running
 
